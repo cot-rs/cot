@@ -176,6 +176,7 @@ impl CargoTomlManager {
 }
 
 impl WorkspaceManager {
+    #[cfg(test)]
     pub(crate) fn get_packages(&self) -> Vec<&PackageManager> {
         self.package_manifests.values().collect()
     }

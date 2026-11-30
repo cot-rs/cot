@@ -115,32 +115,6 @@ fn create_package_new_migration(
     Ok(())
 }
 
-pub fn list_migrations(path: &Path) -> anyhow::Result<HashMap<String, Vec<String>>> {
-    if let Some(manager) = CargoTomlManager::from_path(path)? {
-        let mut migration_list = HashMap::new();
-
-        let packages = match manager {
-            CargoTomlManager::Workspace(ref workspace) => workspace.get_packages(),
-            CargoTomlManager::Package(ref package) => vec![package],
-        };
-
-        for member in packages {
-            let migrations_dir = member.get_package_path().join("src").join("migrations");
-
-            let migrations = MigrationGenerator::get_migration_list(&migrations_dir)?;
-            for migration in migrations {
-                migration_list
-                    .entry(member.get_package_name().to_string())
-                    .or_insert_with(Vec::new)
-                    .push(migration);
-            }
-        }
-        Ok(migration_list)
-    } else {
-        bail!("no Cargo.toml found in the specified directory or any parent directory")
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct MigrationGeneratorOptions {
     pub app_name: Option<String>,

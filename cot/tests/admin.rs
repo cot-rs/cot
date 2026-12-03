@@ -106,7 +106,9 @@ async fn admin_e2e_change_password() -> Result<(), Box<dyn Error>> {
     admin_user_link.click().await?;
     let password_form = driver.find(Locator::Id("password")).await?;
     password_form.send_keys(NEW_PASSWORD).await?;
-    let submit_button = driver.find(Locator::Css("button[type=submit]")).await?;
+    let submit_button = driver
+        .find(Locator::Css("main button[type=submit]"))
+        .await?;
     submit_button.click().await?;
 
     // Check the user was logged out
@@ -130,6 +132,42 @@ async fn admin_e2e_change_password() -> Result<(), Box<dyn Error>> {
 
     // Log in with the new password
     login_with(&server, &driver, DEFAULT_USERNAME, NEW_PASSWORD).await?;
+
+    driver.close().await?;
+    server.close().await;
+    Ok(())
+}
+
+#[ignore = "This test requires a Webdriver to be running"]
+#[cot::e2e_test]
+async fn admin_e2e_logout() -> Result<(), Box<dyn Error>> {
+    let server = TestServerBuilder::new(AdminProject).start().await;
+    let driver = create_webdriver().await?;
+
+    login(&server, &driver).await?;
+
+    let logout_button = driver
+        .find(Locator::XPath("//button[contains(text(), 'Log out')]"))
+        .await?;
+    logout_button.click().await?;
+
+    assert!(
+        driver
+            .current_url()
+            .await?
+            .as_str()
+            .ends_with("/admin/login/")
+    );
+
+    // The admin panel should no longer be accessible
+    driver.goto(&format!("{}/admin/", server.url())).await?;
+    assert!(
+        driver
+            .current_url()
+            .await?
+            .as_str()
+            .ends_with("/admin/login/")
+    );
 
     driver.close().await?;
     server.close().await;

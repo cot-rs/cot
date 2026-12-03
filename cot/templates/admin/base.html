@@ -20,6 +20,11 @@
                     <h1>Cot Administration</h1>
                 </a>
             </div>
+            {%- block header_actions -%}
+                <form action="{{ cot::reverse!(urls, "logout")? }}" method="post">
+                    <button type="submit" class="btn secondary">Log out</button>
+                </form>
+            {%- endblock header_actions -%}
         </header>
         <main>
             {%- block content -%}

@@ -42,6 +42,9 @@ header#header {
     background-color: #0f172a;
     border-bottom: 1px solid #495057;
     padding: 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 
     a {
         text-decoration: none;

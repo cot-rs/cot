@@ -125,6 +125,11 @@ async fn login(
     };
     Html::new(template.render()?).into_response()
 }
+/// Logs out the current user.
+async fn logout(urls: Urls, auth: Auth) -> crate::Result<Response> {
+    auth.logout().await?;
+    Ok(reverse_redirect!(urls, "login")?)
+}
 
 async fn authenticate(auth: &Auth, login_form: LoginForm) -> crate::Result<bool> {
     #[cfg(feature = "db")]
@@ -681,6 +686,11 @@ impl App for AdminApp {
                 "index",
             ),
             crate::router::Route::with_handler_and_name("/login/", login, "login"),
+            crate::router::Route::with_handler_and_name(
+                "/logout/",
+                crate::router::method::post(logout),
+                "logout",
+            ),
             crate::router::Route::with_handler_and_name(
                 "/{model_name}/",
                 AdminAuthenticated::new(view_model),

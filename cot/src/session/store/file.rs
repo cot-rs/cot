@@ -126,6 +126,11 @@ impl SessionStore for FileStore {
                     file.write_all(json_data.as_bytes())
                         .await
                         .map_err(|err| FileStoreError::Io(Box::new(err)))?;
+                    // Tokio finishes the write on a background thread; wait
+                    // for it so that a following load sees the whole record.
+                    file.flush()
+                        .await
+                        .map_err(|err| FileStoreError::Io(Box::new(err)))?;
                     return Ok(());
                 }
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
@@ -154,6 +159,10 @@ impl SessionStore for FileStore {
                 let json_data = serde_json::to_string(&record)
                     .map_err(|err| FileStoreError::Serialize(Box::new(err)))?;
                 file.write_all(json_data.as_bytes())
+                    .await
+                    .map_err(|err| FileStoreError::Io(Box::new(err)))?;
+                // See `create`: wait for the background write to finish.
+                file.flush()
                     .await
                     .map_err(|err| FileStoreError::Io(Box::new(err)))?;
             }
@@ -248,6 +257,31 @@ mod tests {
 
         let loaded = store.load(&rec.id).await.unwrap().unwrap();
         assert_eq!(rec2.data, loaded.data);
+    }
+
+    #[cot::test]
+    async fn test_record_is_written_when_create_and_save_return() {
+        // Check the file synchronously, so an unfinished background write gets
+        // no extra time to complete before the assertions run.
+        fn assert_on_disk(path: &Path, rec: &Record) {
+            let size = std::fs::metadata(path).unwrap().len();
+            let json = serde_json::to_string(rec).unwrap();
+            assert_eq!(size, json.len() as u64);
+            let on_disk: Record = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!(rec, &on_disk);
+        }
+
+        let store = make_store();
+        let mut rec = make_record();
+        // A large record keeps the write busy long enough to expose the race.
+        rec.data.insert("big".into(), "x".repeat(1 << 20).into());
+        store.create(&mut rec).await.unwrap();
+        let path = store.dir_path.join(rec.id.to_string());
+        assert_on_disk(&path, &rec);
+
+        rec.data.insert("foo".into(), "bar".into());
+        store.save(&rec).await.unwrap();
+        assert_on_disk(&path, &rec);
     }
 
     #[cot::test]

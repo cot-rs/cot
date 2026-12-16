@@ -2151,32 +2151,104 @@ impl Database {
 
         #[cfg(feature = "sqlite")]
         if url.starts_with("sqlite:") {
-            let inner = DatabaseSqlite::new(&url).await?;
-            return Ok(Self {
-                inner: Arc::new(DatabaseImpl::Sqlite(inner)),
-                context: DatabaseContext::Default,
-            });
+            return Self::from_sqlite_pool(sqlx::SqlitePool::connect(&url).await?).await;
         }
 
         #[cfg(feature = "postgres")]
         if url.starts_with("postgresql:") {
-            let inner = DatabasePostgres::new(&url).await?;
-            return Ok(Self {
-                inner: Arc::new(DatabaseImpl::Postgres(inner)),
-                context: DatabaseContext::Default,
-            });
+            return Self::from_postgres_pool(sqlx::PgPool::connect(&url).await?).await;
         }
 
         #[cfg(feature = "mysql")]
         if url.starts_with("mysql:") {
-            let inner = DatabaseMySql::new(&url).await?;
-            return Ok(Self {
-                inner: Arc::new(DatabaseImpl::MySql(inner)),
-                context: DatabaseContext::Default,
-            });
+            return Self::from_mysql_pool(sqlx::MySqlPool::connect(&url).await?).await;
         }
 
         panic!("Unsupported database URL: {url}");
+    }
+
+    /// Creates a database from an SQLite connection pool.
+    ///
+    /// See [`Database::from_postgres_pool`] for why to use this instead of
+    /// [`Database::new`].
+    ///
+    /// # Errors
+    ///
+    /// This method can return an error if the database could not be
+    /// initialized.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cot::db::Database;
+    /// use sqlx::SqlitePool;
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    ///     let db = Database::from_sqlite_pool(pool).await.unwrap();
+    /// }
+    /// ```
+    #[cfg(feature = "sqlite")]
+    pub async fn from_sqlite_pool(pool: sqlx::SqlitePool) -> Result<Self> {
+        let inner = DatabaseSqlite::from_pool(pool).await?;
+        Ok(Self::from_impl(DatabaseImpl::Sqlite(inner)))
+    }
+
+    /// Creates a database from a PostgreSQL connection pool.
+    ///
+    /// Unlike [`Database::new`], this lets the caller set every option of the
+    /// pool. The pool is shared, so a clone kept by the caller can still
+    /// change it: for instance, credentials that expire, such as Amazon RDS
+    /// IAM tokens, can be replaced with [`sqlx::Pool::set_connect_options`].
+    ///
+    /// # Errors
+    ///
+    /// This method can return an error if the database could not be
+    /// initialized.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use cot::db::Database;
+    /// use sqlx::postgres::{PgConnectOptions, PgPool};
+    ///
+    /// #[tokio::main]
+    /// async fn main() {
+    ///     let options = PgConnectOptions::new().username("cot").password("token");
+    ///     let pool = PgPool::connect_with(options.clone()).await.unwrap();
+    ///     let db = Database::from_postgres_pool(pool.clone()).await.unwrap();
+    ///
+    ///     // Later, before the token expires:
+    ///     pool.set_connect_options(options.password("next token"));
+    /// }
+    /// ```
+    #[cfg(feature = "postgres")]
+    pub async fn from_postgres_pool(pool: sqlx::PgPool) -> Result<Self> {
+        let inner = DatabasePostgres::from_pool(pool).await?;
+        Ok(Self::from_impl(DatabaseImpl::Postgres(inner)))
+    }
+
+    /// Creates a database from a MySQL connection pool.
+    ///
+    /// See [`Database::from_postgres_pool`] for why to use this instead of
+    /// [`Database::new`].
+    ///
+    /// # Errors
+    ///
+    /// This method can return an error if the database could not be
+    /// initialized.
+    #[cfg(feature = "mysql")]
+    pub async fn from_mysql_pool(pool: sqlx::MySqlPool) -> Result<Self> {
+        let inner = DatabaseMySql::from_pool(pool).await?;
+        Ok(Self::from_impl(DatabaseImpl::MySql(inner)))
+    }
+
+    fn from_impl(inner: DatabaseImpl) -> Self {
+        Self {
+            inner: Arc::new(inner),
+            context: DatabaseContext::Default,
+        }
     }
 
     fn for_migration(&self) -> Self {

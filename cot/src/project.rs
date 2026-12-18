@@ -1239,17 +1239,62 @@ impl Bootstrapper<WithApps> {
     pub async fn with_database(self) -> cot::Result<Bootstrapper<WithDatabase>> {
         #[cfg(feature = "db")]
         let database = Self::init_database(&self.context.config.database).await?;
-        let context = self.context.with_database(
+        Ok(self.enter_with_database(
             #[cfg(feature = "db")]
             database,
-        );
+        ))
+    }
 
-        Ok(Bootstrapper {
+    /// Moves forward to the with-database phase, like
+    /// [`Bootstrapper::with_database`], but with the given database instead
+    /// of one opened from the configured URL.
+    ///
+    /// Use it when the database's connection pool needs options a URL can't
+    /// set; see [`Database::from_postgres_pool`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cot::Project;
+    /// use cot::config::ProjectConfig;
+    /// use cot::db::Database;
+    /// use cot::project::Bootstrapper;
+    /// use sqlx::SqlitePool;
+    ///
+    /// struct MyProject;
+    /// impl Project for MyProject {}
+    ///
+    /// # #[tokio::main]
+    /// # async fn main() -> cot::Result<()> {
+    /// let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    /// let bootstrapper = Bootstrapper::new(MyProject)
+    ///     .with_config(ProjectConfig::default())
+    ///     .with_apps()
+    ///     .with_custom_database(Database::from_sqlite_pool(pool).await?)
+    ///     .boot()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "db")]
+    #[must_use]
+    pub fn with_custom_database(self, database: Database) -> Bootstrapper<WithDatabase> {
+        self.enter_with_database(Some(database))
+    }
+
+    fn enter_with_database(
+        self,
+        #[cfg(feature = "db")] database: Option<Database>,
+    ) -> Bootstrapper<WithDatabase> {
+        Bootstrapper {
             project: self.project,
-            context,
+            context: self.context.with_database(
+                #[cfg(feature = "db")]
+                database,
+            ),
             handler: self.handler,
             error_handler: self.error_handler,
-        })
+        }
     }
 
     #[cfg(feature = "db")]
@@ -2694,6 +2739,38 @@ mod tests {
 
         assert_eq!(bootstrapper.context().apps.len(), 1);
         assert_eq!(bootstrapper.context().router.routes().len(), 1);
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[cot::test]
+    #[cfg_attr(
+        miri,
+        ignore = "unsupported operation: can't call foreign function `sqlite3_open_v2`"
+    )]
+    async fn bootstrapper_with_custom_database() {
+        struct TestProject;
+        impl Project for TestProject {}
+
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE custom (id INTEGER)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let bootstrapper = Bootstrapper::new(TestProject)
+            .with_config(ProjectConfig::default())
+            .with_apps()
+            .with_custom_database(Database::from_sqlite_pool(pool).await.unwrap())
+            .boot()
+            .await
+            .unwrap();
+
+        bootstrapper
+            .context()
+            .database()
+            .raw("SELECT id FROM custom")
+            .await
+            .unwrap();
     }
 
     #[cot::test]
